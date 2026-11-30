@@ -1,0 +1,46 @@
+# REVIEW EXAMPLE ONLY. Replace customer placeholders; do not apply this directory wholesale.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    app.kubernetes.io/part-of: customer-batch
+  name: customer-batch-example
+  namespace: customer-batch
+spec:
+  activeDeadlineSeconds: 600
+  backoffLimit: 0
+  completions: 30
+  parallelism: 30
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/part-of: customer-batch
+    spec:
+      containers:
+      - command:
+        - sh
+        - -c
+        - echo 'replace this with the customer batch task'; sleep 120
+        image: docker.io/library/busybox:1.37.0
+        name: example
+        resources:
+          limits:
+            cpu: '8'
+            memory: 4Gi
+          requests:
+            cpu: '8'
+            memory: 4Gi
+      nodeSelector:
+        capacity-profile: customer-batch
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 10
+      tolerations:
+      - effect: NoSchedule
+        key: capacity-profile
+        operator: Equal
+        value: customer-batch
+      - effect: NoSchedule
+        key: oci.oraclecloud.com/oke-is-preemptible
+        operator: Equal
+        value: present
+  ttlSecondsAfterFinished: 300

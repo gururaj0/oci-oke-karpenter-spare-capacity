@@ -1,0 +1,36 @@
+# REVIEW EXAMPLE ONLY. Replace customer placeholders; do not apply this directory wholesale.
+apiVersion: oci.oraclecloud.com/v1beta1
+kind: OCINodeClass
+metadata:
+  labels:
+    app.kubernetes.io/part-of: customer-batch
+  name: customer-batch
+spec:
+  freeformTags:
+    capacity-profile: customer-batch
+    managed-by: terraform-kpo
+  kubeletConfig:
+    maxPods: 16
+  networkConfig:
+    primaryVnicConfig:
+      assignPublicIp: false
+      subnetConfig:
+        subnetId: REPLACE_WITH_PRIVATE_NODE_SUBNET_OCID
+    secondaryVnicConfigs:
+    - ipCount: 16
+      subnetConfig:
+        subnetId: REPLACE_WITH_PRIVATE_POD_SUBNET_OCID
+  nodeCompartmentId: REPLACE_WITH_VERIFIED_COMPARTMENT_OCID
+  shapeConfigs:
+  - memoryInGbs: 8
+    ocpus: 8
+  - memoryInGbs: 16
+    ocpus: 16
+  - memoryInGbs: 32
+    ocpus: 32
+  volumeConfig:
+    bootVolumeConfig:
+      imageConfig:
+        imageId: REPLACE_WITH_COMPATIBLE_OKE_IMAGE_OCID
+        imageType: OKEImage
+      sizeInGBs: 50

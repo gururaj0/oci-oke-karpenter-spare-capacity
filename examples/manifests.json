@@ -1,0 +1,379 @@
+{
+  "buffer": {
+    "apiVersion": "autoscaling.x-k8s.io/v1beta1",
+    "kind": "CapacityBuffer",
+    "metadata": {
+      "labels": {
+        "app.kubernetes.io/part-of": "customer-batch"
+      },
+      "name": "customer-batch-spare",
+      "namespace": "customer-batch"
+    },
+    "spec": {
+      "limits": {
+        "cpu": "240",
+        "memory": "120Gi"
+      },
+      "podTemplateRef": {
+        "name": "customer-batch-slot"
+      },
+      "provisioningStrategy": "buffer.x-k8s.io/active-capacity",
+      "replicas": 30
+    }
+  },
+  "example_job": {
+    "apiVersion": "batch/v1",
+    "kind": "Job",
+    "metadata": {
+      "labels": {
+        "app.kubernetes.io/part-of": "customer-batch"
+      },
+      "name": "customer-batch-example",
+      "namespace": "customer-batch"
+    },
+    "spec": {
+      "activeDeadlineSeconds": 600,
+      "backoffLimit": 0,
+      "completions": 30,
+      "parallelism": 30,
+      "template": {
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/part-of": "customer-batch"
+          }
+        },
+        "spec": {
+          "containers": [
+            {
+              "command": [
+                "sh",
+                "-c",
+                "echo 'replace this with the customer batch task'; sleep 120"
+              ],
+              "image": "docker.io/library/busybox:1.37.0",
+              "name": "example",
+              "resources": {
+                "limits": {
+                  "cpu": "8",
+                  "memory": "4Gi"
+                },
+                "requests": {
+                  "cpu": "8",
+                  "memory": "4Gi"
+                }
+              }
+            }
+          ],
+          "nodeSelector": {
+            "capacity-profile": "customer-batch"
+          },
+          "restartPolicy": "Never",
+          "terminationGracePeriodSeconds": 10,
+          "tolerations": [
+            {
+              "effect": "NoSchedule",
+              "key": "capacity-profile",
+              "operator": "Equal",
+              "value": "customer-batch"
+            },
+            {
+              "effect": "NoSchedule",
+              "key": "oci.oraclecloud.com/oke-is-preemptible",
+              "operator": "Equal",
+              "value": "present"
+            }
+          ]
+        }
+      },
+      "ttlSecondsAfterFinished": 300
+    }
+  },
+  "nodeclass": {
+    "apiVersion": "oci.oraclecloud.com/v1beta1",
+    "kind": "OCINodeClass",
+    "metadata": {
+      "labels": {
+        "app.kubernetes.io/part-of": "customer-batch"
+      },
+      "name": "customer-batch"
+    },
+    "spec": {
+      "freeformTags": {
+        "capacity-profile": "customer-batch",
+        "managed-by": "terraform-kpo"
+      },
+      "kubeletConfig": {
+        "maxPods": 16
+      },
+      "networkConfig": {
+        "primaryVnicConfig": {
+          "assignPublicIp": false,
+          "subnetConfig": {
+            "subnetId": "REPLACE_WITH_PRIVATE_NODE_SUBNET_OCID"
+          }
+        },
+        "secondaryVnicConfigs": [
+          {
+            "ipCount": 16,
+            "subnetConfig": {
+              "subnetId": "REPLACE_WITH_PRIVATE_POD_SUBNET_OCID"
+            }
+          }
+        ]
+      },
+      "nodeCompartmentId": "REPLACE_WITH_VERIFIED_COMPARTMENT_OCID",
+      "shapeConfigs": [
+        {
+          "memoryInGbs": 8,
+          "ocpus": 8
+        },
+        {
+          "memoryInGbs": 16,
+          "ocpus": 16
+        },
+        {
+          "memoryInGbs": 32,
+          "ocpus": 32
+        }
+      ],
+      "volumeConfig": {
+        "bootVolumeConfig": {
+          "imageConfig": {
+            "imageId": "REPLACE_WITH_COMPATIBLE_OKE_IMAGE_OCID",
+            "imageType": "OKEImage"
+          },
+          "sizeInGBs": 50
+        }
+      }
+    }
+  },
+  "nodepools": {
+    "on-demand": {
+      "apiVersion": "karpenter.sh/v1",
+      "kind": "NodePool",
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/part-of": "customer-batch"
+        },
+        "name": "customer-batch-on-demand"
+      },
+      "spec": {
+        "disruption": {
+          "budgets": [
+            {
+              "nodes": "10%"
+            }
+          ],
+          "consolidateAfter": "5m",
+          "consolidationPolicy": "WhenEmpty"
+        },
+        "limits": {
+          "cpu": "128",
+          "memory": "64Gi"
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "capacity-profile": "customer-batch"
+            }
+          },
+          "spec": {
+            "expireAfter": "720h",
+            "nodeClassRef": {
+              "group": "oci.oraclecloud.com",
+              "kind": "OCINodeClass",
+              "name": "customer-batch"
+            },
+            "requirements": [
+              {
+                "key": "karpenter.sh/capacity-type",
+                "operator": "In",
+                "values": [
+                  "on-demand"
+                ]
+              },
+              {
+                "key": "oci.oraclecloud.com/instance-shape",
+                "operator": "In",
+                "values": [
+                  "VM.Standard.E5.Flex"
+                ]
+              },
+              {
+                "key": "kubernetes.io/arch",
+                "operator": "In",
+                "values": [
+                  "amd64"
+                ]
+              },
+              {
+                "key": "kubernetes.io/os",
+                "operator": "In",
+                "values": [
+                  "linux"
+                ]
+              },
+              {
+                "key": "topology.kubernetes.io/zone",
+                "operator": "In",
+                "values": [
+                  "REPLACE_WITH_AVAILABILITY_ZONE_LABEL"
+                ]
+              }
+            ],
+            "taints": [
+              {
+                "effect": "NoSchedule",
+                "key": "capacity-profile",
+                "value": "customer-batch"
+              }
+            ],
+            "terminationGracePeriod": "10m"
+          }
+        },
+        "weight": 10
+      }
+    },
+    "spot": {
+      "apiVersion": "karpenter.sh/v1",
+      "kind": "NodePool",
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/part-of": "customer-batch"
+        },
+        "name": "customer-batch-spot"
+      },
+      "spec": {
+        "disruption": {
+          "budgets": [
+            {
+              "nodes": "10%"
+            }
+          ],
+          "consolidateAfter": "5m",
+          "consolidationPolicy": "WhenEmpty"
+        },
+        "limits": {
+          "cpu": "640",
+          "memory": "320Gi"
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "capacity-profile": "customer-batch"
+            }
+          },
+          "spec": {
+            "expireAfter": "720h",
+            "nodeClassRef": {
+              "group": "oci.oraclecloud.com",
+              "kind": "OCINodeClass",
+              "name": "customer-batch"
+            },
+            "requirements": [
+              {
+                "key": "karpenter.sh/capacity-type",
+                "operator": "In",
+                "values": [
+                  "spot"
+                ]
+              },
+              {
+                "key": "oci.oraclecloud.com/instance-shape",
+                "operator": "In",
+                "values": [
+                  "VM.Standard.E5.Flex"
+                ]
+              },
+              {
+                "key": "kubernetes.io/arch",
+                "operator": "In",
+                "values": [
+                  "amd64"
+                ]
+              },
+              {
+                "key": "kubernetes.io/os",
+                "operator": "In",
+                "values": [
+                  "linux"
+                ]
+              },
+              {
+                "key": "topology.kubernetes.io/zone",
+                "operator": "In",
+                "values": [
+                  "REPLACE_WITH_AVAILABILITY_ZONE_LABEL"
+                ]
+              }
+            ],
+            "taints": [
+              {
+                "effect": "NoSchedule",
+                "key": "capacity-profile",
+                "value": "customer-batch"
+              },
+              {
+                "effect": "NoSchedule",
+                "key": "oci.oraclecloud.com/oke-is-preemptible",
+                "value": "present"
+              }
+            ],
+            "terminationGracePeriod": "10m"
+          }
+        },
+        "weight": 100
+      }
+    }
+  },
+  "slot_template": {
+    "apiVersion": "v1",
+    "kind": "PodTemplate",
+    "metadata": {
+      "labels": {
+        "app.kubernetes.io/part-of": "customer-batch"
+      },
+      "name": "customer-batch-slot",
+      "namespace": "customer-batch"
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/part-of": "customer-batch"
+        }
+      },
+      "spec": {
+        "containers": [
+          {
+            "image": "registry.k8s.io/pause:3.10",
+            "name": "slot",
+            "resources": {
+              "requests": {
+                "cpu": "8",
+                "memory": "4Gi"
+              }
+            }
+          }
+        ],
+        "nodeSelector": {
+          "capacity-profile": "customer-batch",
+          "karpenter.sh/capacity-type": "spot"
+        },
+        "tolerations": [
+          {
+            "effect": "NoSchedule",
+            "key": "capacity-profile",
+            "operator": "Equal",
+            "value": "customer-batch"
+          },
+          {
+            "effect": "NoSchedule",
+            "key": "oci.oraclecloud.com/oke-is-preemptible",
+            "operator": "Equal",
+            "value": "present"
+          }
+        ]
+      }
+    }
+  }
+}

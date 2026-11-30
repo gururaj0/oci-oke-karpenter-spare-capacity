@@ -1,0 +1,31 @@
+{
+  "date": "2026-11-24",
+  "infrastructure_applied": false,
+  "tools": {
+    "terraform": "1.14.0",
+    "helm": "3.19.0",
+    "oci_provider": "7.32.0",
+    "helm_provider": "3.3.0",
+    "kubernetes_provider": "2.38.0"
+  },
+  "checks": {
+    "terraform_fmt": true,
+    "terraform_validate_both_roots": true,
+    "mocked_terraform_tests_passed": 13,
+    "mocked_preflight_tests_passed": 4,
+    "helm_lint": true,
+    "helm_template": true,
+    "buffer_crd_and_rbac_present": true,
+    "controller_avoids_karpenter_workers": true,
+    "controller_host_anti_affinity": true,
+    "crd_openapi_resource_checks_passed": 4,
+    "schema_rejects_invalid_replicas": true,
+    "chart_digest_matches_official_index": true
+  },
+  "runtime_limitations": [
+    "No Kubernetes server-side plan/admission or CEL validation",
+    "No customer IAM or network validation",
+    "No runtime launch of this mixed-size Spot or alpha CapacityBuffer configuration"
+  ],
+  "chart_sha256": "8650596b4137ac16ac0c798cc1624b63c675f6e333c5ccc5bddd3884211cceb8"
+}

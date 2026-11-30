@@ -1,0 +1,16 @@
+# REVIEW EXAMPLE ONLY. Replace customer placeholders; do not apply this directory wholesale.
+apiVersion: autoscaling.x-k8s.io/v1beta1
+kind: CapacityBuffer
+metadata:
+  labels:
+    app.kubernetes.io/part-of: customer-batch
+  name: customer-batch-spare
+  namespace: customer-batch
+spec:
+  limits:
+    cpu: '240'
+    memory: 120Gi
+  podTemplateRef:
+    name: customer-batch-slot
+  provisioningStrategy: buffer.x-k8s.io/active-capacity
+  replicas: 30

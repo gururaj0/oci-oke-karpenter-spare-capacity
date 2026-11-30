@@ -1,0 +1,22 @@
+# Existing OCI profile supplies authentication AND region.
+oci_profile = "DEFAULT"
+tenancy_ocid = "REPLACE_WITH_TENANCY_OCID"
+compartment_name = "REPLACE_WITH_CUSTOMER_COMPARTMENT_NAME"
+expected_compartment_ocid = "REPLACE_WITH_VERIFIED_COMPARTMENT_OCID"
+cluster_ocid = "REPLACE_WITH_EXISTING_ENHANCED_CLUSTER_OCID"
+node_subnet_ocid = "REPLACE_WITH_EXISTING_PRIVATE_NODE_SUBNET_OCID"
+pod_subnet_ocid = "REPLACE_WITH_EXISTING_PRIVATE_POD_SUBNET_OCID"
+oke_image_ocid = "REPLACE_WITH_COMPATIBLE_AMD64_ORACLE_LINUX_OKE_IMAGE_OCID"
+availability_zones = ["US-ASHBURN-AD-1"] # Replace for the customer's region.
+kubeconfig_path = "~/.kube/customer-oke"
+kubeconfig_context = "REPLACE_WITH_EXPLICIT_CONTEXT_NAME"
+name_prefix = "customer-batch"
+controller_namespace = "karpenter-system"
+controller_release = "karpenter"
+controller_service_account = "karpenter"
+# Opt in to alpha support; stage 02 still leaves the spare buffer disabled.
+enable_capacity_buffer_feature = true
+create_iam_policy = true
+existing_iam_confirmed = false
+# Add a label on existing stable workers if you need more specific placement.
+controller_node_selector = { "kubernetes.io/os" = "linux" }

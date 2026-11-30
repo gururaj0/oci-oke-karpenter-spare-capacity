@@ -1,0 +1,34 @@
+# REVIEW EXAMPLE ONLY. Terraform stage 01 is the owner of these Helm values.
+controller:
+  env:
+  - name: OCI_RESOURCE_PRINCIPAL_VERSION
+    value: '2.2'
+  - name: OCI_REGION
+    value: REPLACE_WITH_CUSTOMER_REGION
+  resources:
+    limits:
+      cpu: '1'
+      ephemeral-storage: 1Gi
+      memory: 1Gi
+    requests:
+      cpu: 500m
+      ephemeral-storage: 256Mi
+      memory: 512Mi
+fullnameOverride: karpenter
+nodeSelector:
+  kubernetes.io/os: linux
+priorityClassName: ''
+replicaCount: 2
+serviceAccount:
+  name: karpenter
+settings:
+  apiserverEndpoint: REPLACE_WITH_PRIVATE_API_IPV4_ADDRESS
+  batchIdleDuration: 1s
+  batchMaxDuration: 10s
+  clusterCompartmentId: REPLACE_WITH_CLUSTER_COMPARTMENT_OCID
+  featureGates:
+    capacityBuffer: true
+  ipFamilies:
+  - IPv4
+  ociVcnIpNative: true
+  vcnCompartmentId: REPLACE_WITH_VCN_COMPARTMENT_OCID

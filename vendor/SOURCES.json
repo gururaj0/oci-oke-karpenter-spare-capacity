@@ -1,0 +1,12 @@
+{
+  "upstream": "https://github.com/oracle/karpenter-provider-oci",
+  "release": "v1.5.0",
+  "source_commit": "2d6f2b52aa244788500e405b8a15eff5f521d8bd",
+  "chart_url": "https://oracle.github.io/karpenter-provider-oci/charts/karpenter-1.5.0.tgz",
+  "chart_index_url": "https://oracle.github.io/karpenter-provider-oci/charts/index.yaml",
+  "chart_sha256": "8650596b4137ac16ac0c798cc1624b63c675f6e333c5ccc5bddd3884211cceb8",
+  "license_url": "https://raw.githubusercontent.com/oracle/karpenter-provider-oci/v1.5.0/LICENSE.txt",
+  "third_party_notices_url": "https://raw.githubusercontent.com/oracle/karpenter-provider-oci/v1.5.0/THIRD_PARTY_LICENSES.txt",
+  "retrieved_date": "2026-11-24",
+  "note": "The chart and its CRDs are vendored unchanged. Container images and Terraform provider binaries are not included; the customer needs registry/provider access or approved mirrors."
+}

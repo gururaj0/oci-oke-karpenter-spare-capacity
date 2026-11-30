@@ -1,0 +1,24 @@
+# Run stage 01 and export platform.auto.tfvars.json before planning this stage.
+kubeconfig_path = "~/.kube/customer-oke"
+kubeconfig_context = "REPLACE_WITH_THE_SAME_EXPLICIT_CONTEXT_AS_STAGE_01"
+shape_families = ["VM.Standard.E5.Flex"]
+shape_configs = [
+  { ocpus = 8, memory_gb = 8 },
+  { ocpus = 16, memory_gb = 16 },
+  { ocpus = 32, memory_gb = 32 }
+]
+# 30 slots, NOT 30 nodes. One slot = one representative pod requesting 8 vCPUs/4 GiB.
+spare_workload_slots = 30
+slot_cpu_vcpus = 8
+slot_memory_gib = 4
+enable_spare_buffer = false
+# Review limits against customer demand, budget, OCI quota and available subnet IPs.
+# These are separate pool limits; active work AND replenished spare capacity share them.
+spot_max_ocpus = 320
+spot_max_memory_gib = 320
+enable_on_demand_fallback = true
+on_demand_max_ocpus = 64
+on_demand_max_memory_gib = 64
+max_pods_per_node = 16
+ssh_public_key = "" # Optional public key TEXT. Never use a private key.
+consolidate_after = "5m"

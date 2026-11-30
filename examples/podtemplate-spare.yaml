@@ -1,0 +1,32 @@
+# REVIEW EXAMPLE ONLY. Replace customer placeholders; do not apply this directory wholesale.
+apiVersion: v1
+kind: PodTemplate
+metadata:
+  labels:
+    app.kubernetes.io/part-of: customer-batch
+  name: customer-batch-slot
+  namespace: customer-batch
+template:
+  metadata:
+    labels:
+      app.kubernetes.io/part-of: customer-batch
+  spec:
+    containers:
+    - image: registry.k8s.io/pause:3.10
+      name: slot
+      resources:
+        requests:
+          cpu: '8'
+          memory: 4Gi
+    nodeSelector:
+      capacity-profile: customer-batch
+      karpenter.sh/capacity-type: spot
+    tolerations:
+    - effect: NoSchedule
+      key: capacity-profile
+      operator: Equal
+      value: customer-batch
+    - effect: NoSchedule
+      key: oci.oraclecloud.com/oke-is-preemptible
+      operator: Equal
+      value: present
