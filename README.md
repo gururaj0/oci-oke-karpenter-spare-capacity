@@ -40,6 +40,22 @@ installed its CRDs. Changing the capacity selection alone does not enable or
 apply the buffer. See [validation status](VALIDATION.md) for the checks completed
 locally and the customer runtime checks still required.
 
+## What changes in the existing OKE environment
+
+| Resource | Behavior |
+|---|---|
+| Existing OKE cluster, networking and managed node pools | Reused; existing managed pool sizes and settings stay unchanged |
+| KPO controller | Installed on existing stable workers, or explicitly adopted if already installed |
+| New Spot Karpenter NodePool | Allows flexible 8/16/32-OCPU workers for spare capacity and real jobs |
+| New on-demand Karpenter NodePool | Optional fallback for real jobs, with separate customer-configured limits |
+| Compute workers | KPO launches and removes self-managed workers as needed |
+| CapacityBuffer | Keeps the selected spare OCPUs available on Spot workers when enabled |
+
+These are Kubernetes `NodePool` resources managed by Karpenter, not new OCI
+managed node pools. Terraform creates the definitions; Karpenter provisions the
+workers. An on-demand pool limit does not keep that amount running. Its default
+allowance is 64 OCPUs / 64 GiB; set `enable_on_demand_fallback=false` to omit it.
+
 ## Choose spare capacity in OCPUs
 
 All customer-facing CPU inputs and the capacity summary use **OCI OCPUs**.
@@ -49,6 +65,8 @@ Choose an aggregate spare target in `02-capacity/terraform.tfvars`:
 spare_ocpus = 100
 slot_ocpus = 4
 slot_memory_gib = 4
+# Keep provisioning disabled until you have reviewed the plan and prerequisites.
+enable_spare_buffer = false
 ```
 
 `spare_ocpus` is the total spare workload capacity. `slot_ocpus` and
@@ -92,14 +110,27 @@ overrides `terraform.tfvars`; use the chooser again to change it, or remove the
 generated file if you prefer editing `terraform.tfvars` directly. Follow the
 staged prerequisites below before planning/applying against the existing cluster.
 The `spare_target` Terraform output shows the target, effective OCPUs, rounding,
-slot count and memory. The default 120 OCPUs preserves the previous 30-slot model.
+slot count and memory:
+
+| Output field | Meaning |
+|---|---|
+| `target_ocpus` | Your requested aggregate spare OCPUs |
+| `effective_spare_ocpus_before_system_overhead` | Spare requests after rounding to complete workload pods |
+| `rounding_extra_ocpus` | Additional OCPUs requested because of rounding |
+| `requested_memory_gib` | Memory requested by those representative pods |
+
+The default is 120 spare OCPUs, represented by 30 pods requesting 4 OCPUs each.
+The pool allowances are separate from this target: configure `spot_max_ocpus`
+and `spot_max_memory_gib` for both active work and spare replenishment. Configure
+`on_demand_max_ocpus` and `on_demand_max_memory_gib` independently for fallback.
 
 Kubernetes API fields named `cpu` still require Kubernetes-native units. The
 adapter translates internally for this amd64 profile (two Kubernetes CPU units
 per OCPU). Do not edit generated `cpu` fields as if they were OCPUs; configure
 `spare_ocpus`, `slot_ocpus` and the pool `*_max_ocpus` inputs instead.
 
-### Migrating earlier inputs
+<details>
+<summary>Upgrading from an earlier version: migrate retired inputs</summary>
 
 Retired inputs are rejected with migration messages so old settings cannot
 silently fall back to a different target. Remove them after converting:
@@ -115,6 +146,8 @@ The chooser replaces retired target keys in its own generated file when you
 explicitly select a new OCPU target. It does not migrate other variable files or
 change an existing per-pod request. The old `--unit` / `--amount` chooser flags
 are retired; use `--ocpus`.
+
+</details>
 
 ## Configuration and behavior
 
@@ -332,6 +365,7 @@ Its parallelism/completions remain 30 regardless of the selected spare target;
 adjust them to the intended test demand. For example, the default slot model
 represents 100 OCPUs as 25 spare slots, so a 30-pod test also exercises demand
 beyond that initial spare target.
+
 It selects this capacity profile and tolerates both the isolation and preemptible
 taints. It deliberately does not require `capacity-type=spot`, so on-demand
 fallback remains eligible. The buffer's PodTemplate **does** require Spot, so
