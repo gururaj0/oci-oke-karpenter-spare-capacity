@@ -1,9 +1,9 @@
 locals {
-  spare_unit              = var.spare_capacity == null ? "workload_slots" : var.spare_capacity.unit
-  spare_amount            = var.spare_capacity == null ? var.spare_workload_slots : var.spare_capacity.amount
-  spare_target_cpus       = local.spare_unit == "workload_slots" ? local.spare_amount * var.slot_cpu_vcpus : local.spare_amount * (local.spare_unit == "ocpus" ? 2 : 1)
-  spare_slots             = local.spare_unit == "workload_slots" ? local.spare_amount : ceil(local.spare_target_cpus / var.slot_cpu_vcpus)
-  spare_buffer_cpus       = local.spare_slots * var.slot_cpu_vcpus
+  spare_slots        = ceil(var.spare_ocpus / var.slot_ocpus)
+  spare_buffer_ocpus = local.spare_slots * var.slot_ocpus
+  # Kubernetes resources use logical CPU units: 2 per OCPU on these amd64 shapes.
+  slot_kubernetes_cpus    = var.slot_ocpus * 2
+  spare_buffer_cpus       = local.spare_buffer_ocpus * 2
   spare_buffer_memory_gib = local.spare_slots * var.slot_memory_gib
   kubeconfig              = yamldecode(file(pathexpand(var.kubeconfig_path)))
   kube_context            = try(one([for c in local.kubeconfig.contexts : c.context if c.name == var.kubeconfig_context]), null)
@@ -89,7 +89,7 @@ locals {
         containers = [{
           name      = "slot"
           image     = "registry.k8s.io/pause:3.10"
-          resources = { requests = { cpu = tostring(var.slot_cpu_vcpus), memory = "${var.slot_memory_gib}Gi" } }
+          resources = { requests = { cpu = tostring(local.slot_kubernetes_cpus), memory = "${var.slot_memory_gib}Gi" } }
         }]
       }
     }
@@ -130,8 +130,8 @@ locals {
             image   = "docker.io/library/busybox:1.37.0"
             command = ["sh", "-c", "echo 'replace this with the customer batch task'; sleep 120"]
             resources = {
-              requests = { cpu = tostring(var.slot_cpu_vcpus), memory = "${var.slot_memory_gib}Gi" }
-              limits   = { cpu = tostring(var.slot_cpu_vcpus), memory = "${var.slot_memory_gib}Gi" }
+              requests = { cpu = tostring(local.slot_kubernetes_cpus), memory = "${var.slot_memory_gib}Gi" }
+              limits   = { cpu = tostring(local.slot_kubernetes_cpus), memory = "${var.slot_memory_gib}Gi" }
             }
           }]
         }
@@ -143,10 +143,6 @@ locals {
 resource "terraform_data" "capacity_checks" {
   lifecycle {
     precondition {
-      condition     = var.spare_capacity == null || var.spare_workload_slots == 30
-      error_message = "Choose spare_capacity or a non-default legacy spare_workload_slots, not both."
-    }
-    precondition {
       condition     = local.kube_cluster_id == var.platform.cluster_ocid && try(basename(local.kube_user.exec.command), "") == "oci"
       error_message = "The explicit kubeconfig context must use OCI CLI exec authentication for the stage-01 cluster OCID."
     }
@@ -155,11 +151,11 @@ resource "terraform_data" "capacity_checks" {
       error_message = "Enable the alpha capacityBuffer feature in stage 01 and re-export platform inputs first."
     }
     precondition {
-      condition     = anytrue([for s in var.shape_configs : var.slot_cpu_vcpus < s.ocpus * 2 && var.slot_memory_gib < s.memory_gb])
+      condition     = anytrue([for s in var.shape_configs : var.slot_ocpus < s.ocpus && var.slot_memory_gib < s.memory_gb])
       error_message = "A representative pod must fit at least one configured node size with room for system overhead. Also check actual DaemonSet requests."
     }
     precondition {
-      condition     = !var.enable_spare_buffer || (local.spare_buffer_cpus <= var.spot_max_ocpus * 2 && local.spare_buffer_memory_gib <= var.spot_max_memory_gib)
+      condition     = !var.enable_spare_buffer || (local.spare_buffer_ocpus <= var.spot_max_ocpus && local.spare_buffer_memory_gib <= var.spot_max_memory_gib)
       error_message = "Buffer requests exceed the Spot pool limits even before system overhead and real workloads."
     }
     precondition {

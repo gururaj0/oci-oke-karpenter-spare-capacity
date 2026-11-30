@@ -94,42 +94,55 @@ variable "enable_spare_buffer" {
   default     = false
   description = "Enabling this creates billable workers. The buffer is Spot-only and replenishes after consumption."
 }
-variable "spare_workload_slots" {
+# This is an aggregate workload capacity target, not the size/count of workers.
+# Example: spare_ocpus = 1000 lets Karpenter mix eligible 8/16/32-OCPU workers.
+# Default 4-OCPU/4-GiB slots require 250 slots and 1000 GiB for that target.
+# Raise Spot OCPU/memory limits accordingly,
+# including headroom for node overhead, active jobs and spare replenishment.
+variable "spare_ocpus" {
   type        = number
-  default     = 30
-  description = "Legacy slot-count target used when spare_capacity is null. Prefer spare_capacity for new deployments."
+  default     = 120
+  description = "Aggregate workload-usable spare capacity in OCI OCPUs. Rounded UP to complete slot_ocpus-sized pods. Default 120 preserves the previous 30-slot capacity. Node overhead requires additional hardware."
   validation {
-    condition     = var.spare_workload_slots >= 1 && var.spare_workload_slots <= 1000 && floor(var.spare_workload_slots) == var.spare_workload_slots
-    error_message = "Specify 1-1000 whole workload slots. This is not a node count."
+    condition     = var.spare_ocpus > 0
+    error_message = "Specify a positive spare OCPU target."
   }
 }
-# This is an aggregate workload capacity target, not the size/count of workers.
-# Example: { amount = 1000, unit = "cores" } requests 1000 Kubernetes vCPUs.
-# The default 8/16/32-OCPU choices provide 16/32/64-vCPU workers which Karpenter
-# can mix according to pod fit and availability. Default 8-vCPU/4-GiB slots
-# require 125 spare slots and 500 GiB; raise Spot CPU/memory limits accordingly,
-# including headroom for node overhead, active jobs and spare replenishment.
-variable "spare_capacity" {
-  type        = object({ amount = number, unit = string })
-  default     = null
-  nullable    = true
-  description = "Spare workload-usable capacity: cores means Kubernetes CPUs/vCPUs; ocpus uses 2 Kubernetes CPUs per OCPU on amd64; workload_slots counts representative pods. CPU targets round UP to complete slot-sized pods. Null preserves the legacy slot-count target."
+variable "slot_ocpus" {
+  type        = number
+  default     = 4
+  description = "OCPU request per representative workload pod. The adapter converts OCPUs to Kubernetes CPU units for amd64."
   validation {
-    condition = var.spare_capacity == null ? true : (
-      var.spare_capacity.amount > 0 &&
-      contains(["cores", "ocpus", "workload_slots"], var.spare_capacity.unit) &&
-      (var.spare_capacity.unit != "workload_slots" || floor(var.spare_capacity.amount) == var.spare_capacity.amount)
-    )
-    error_message = "Choose a positive amount and unit cores, ocpus, or workload_slots; workload_slots must be a whole number."
+    condition     = var.slot_ocpus >= 0.0005 && floor(var.slot_ocpus * 2000) == var.slot_ocpus * 2000
+    error_message = "Specify a positive pod OCPU request in increments of 0.0005 (one Kubernetes millicpu on amd64)."
+  }
+}
+# Retired-input guards keep older tfvars files from silently selecting a new default.
+variable "spare_capacity" {
+  type        = any
+  default     = null
+  description = "Retired. Use spare_ocpus; no unit selector is needed."
+  validation {
+    condition     = var.spare_capacity == null
+    error_message = "Replace spare_capacity with spare_ocpus. Old ocpus amounts are unchanged; old cores amounts divide by 2; old workload_slots multiply by the per-slot OCPUs."
+  }
+}
+variable "spare_workload_slots" {
+  type        = number
+  default     = null
+  description = "Retired. Express the aggregate spare target as spare_ocpus."
+  validation {
+    condition     = var.spare_workload_slots == null
+    error_message = "Replace spare_workload_slots with spare_ocpus = old slot count * slot_ocpus."
   }
 }
 variable "slot_cpu_vcpus" {
   type        = number
-  default     = 8
-  description = "Kubernetes CPU request per representative pod: 8 CPUs = 4 OCI OCPUs on these amd64 shapes."
+  default     = null
+  description = "Retired. Use slot_ocpus instead."
   validation {
-    condition     = var.slot_cpu_vcpus > 0
-    error_message = "Pod CPU requests must be positive."
+    condition     = var.slot_cpu_vcpus == null
+    error_message = "Replace slot_cpu_vcpus with slot_ocpus = old vCPU value / 2 for this amd64 profile."
   }
 }
 variable "slot_memory_gib" {

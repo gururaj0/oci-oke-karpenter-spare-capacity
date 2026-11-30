@@ -11,7 +11,7 @@
   "checks": {
     "terraform_fmt": true,
     "terraform_validate_both_roots": true,
-    "mocked_terraform_tests_passed": 20,
+    "mocked_terraform_tests_passed": 24,
     "mocked_preflight_tests_passed": 4,
     "helm_lint": true,
     "helm_template": true,
@@ -21,7 +21,7 @@
     "crd_openapi_resource_checks_passed": 4,
     "schema_rejects_invalid_replicas": true,
     "chart_digest_matches_official_index": true,
-    "mocked_capacity_chooser_tests_passed": 4
+    "mocked_capacity_chooser_tests_passed": 6
   },
   "runtime_limitations": [
     "No Kubernetes server-side plan/admission or CEL validation",
@@ -31,14 +31,16 @@
   "chart_sha256": "8650596b4137ac16ac0c798cc1624b63c675f6e333c5ccc5bddd3884211cceb8",
   "unchanged_controller_chart_last_helm_check": "2026-11-24",
   "capacity_selection": {
-    "units": [
-      "cores",
-      "ocpus",
-      "workload_slots"
-    ],
-    "cores_100_effective_vcpus_default_slot": 104,
-    "ocpus_100_effective_vcpus_default_slot": 200,
-    "default_spare_slots": 30,
+    "unit": "OCPUs",
+    "target_input": "spare_ocpus",
+    "pod_input": "slot_ocpus",
+    "default_spare_ocpus": 120,
+    "default_slot_ocpus": 4,
+    "default_derived_slots": 30,
+    "ocpus_50_effective_ocpus_default_slot": 52,
+    "ocpus_100_effective_ocpus_default_slot": 100,
+    "ocpus_1000_effective_ocpus_with_reviewed_limits": 1000,
+    "retired_input_guards": true,
     "activation_default": false
   }
 }

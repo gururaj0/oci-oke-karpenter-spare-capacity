@@ -31,7 +31,7 @@ Run all commands below from this repository directory. The deployment order is:
 2. Apply [stage 01](#1-prepare-the-controller-stage) to install or explicitly
    adopt KPO and export the verified platform inputs.
 3. Prepare [stage 02](#2-review-system-capacity-then-create-the-idle-nodepools),
-   choose your spare-capacity amount and unit, and create the idle NodePools.
+   choose your spare OCPU target, and create the idle NodePools.
 4. Review the plan, then [enable the spare buffer](#3-activate-your-selected-spare-buffer)
    when you are ready to provision running workers.
 
@@ -40,79 +40,81 @@ installed its CRDs. Changing the capacity selection alone does not enable or
 apply the buffer. See [validation status](VALIDATION.md) for the checks completed
 locally and the customer runtime checks still required.
 
-## Choose how much spare capacity you need
+## Choose spare capacity in OCPUs
 
-Choose the amount and unit before planning stage 02. For **100 Kubernetes CPU
-cores / vCPUs**, set this in `02-capacity/terraform.tfvars`:
-
-```hcl
-spare_capacity = { amount = 100, unit = "cores" }
-```
-
-For **100 OCI OCPUs**, change the unit:
+All customer-facing CPU inputs and the capacity summary use **OCI OCPUs**.
+Choose an aggregate spare target in `02-capacity/terraform.tfvars`:
 
 ```hcl
-spare_capacity = { amount = 100, unit = "ocpus" }
+spare_ocpus = 100
+slot_ocpus = 4
+slot_memory_gib = 4
 ```
 
-On this amd64 profile, one OCPU maps to two Kubernetes CPUs/vCPUs. `cores` in this
-package means Kubernetes logical CPUs, not physical cores. A CPU target describes
-workload-usable spare capacity; the actual provisioned OCPU total can be higher
-because of node/system overhead, node sizes and memory requirements.
+`spare_ocpus` is the total spare workload capacity. `slot_ocpus` and
+`slot_memory_gib` describe one representative workload pod. The node size is
+chosen separately from the eligible `shape_configs`: 8, 16, and 32 OCPUs by
+default. Karpenter can mix those sizes; neither the target nor slot count fixes
+the node count or splits a single pod across workers.
 
-The buffer still models representative pods, so CPU targets round **up** to
-whole workload slots. With the default 8-vCPU / 4-GiB slot:
+The target rounds **up** to complete workload pods. With the default
+4-OCPU / 4-GiB slot:
 
-| Your choice | CPU target | Effective buffer | Memory requests |
+| Spare target | Effective spare OCPUs | Workload slots | Memory requests |
 |---|---:|---:|---:|
-| `100 cores` | 100 vCPUs | 13 slots = **104 vCPUs** | 52 GiB |
-| `100 ocpus` | 200 vCPUs | 25 slots = **200 vCPUs** | 100 GiB |
-| `1000 cores` | 1,000 vCPUs | 125 slots = **1,000 vCPUs** | 500 GiB |
-| `30 workload_slots` | 240 vCPUs | 30 slots = **240 vCPUs** | 120 GiB |
+| 50 OCPUs | **52 OCPUs** | 13 | 52 GiB |
+| 100 OCPUs | **100 OCPUs** | 25 | 100 GiB |
+| 120 OCPUs (default) | **120 OCPUs** | 30 | 120 GiB |
+| 1,000 OCPUs | **1,000 OCPUs** | 250 | 1,000 GiB |
 
-For a 1,000-vCPU target, the configured 8/16/32-OCPU options let Karpenter mix
-16/32/64-vCPU workers. Increase both Spot CPU and memory limits: the defaults
-allow only 640 vCPUs and 320 GiB. The target alone requests the equivalent of
-500 OCPUs and 500 GiB before node overhead or active workloads. Node count and
-provisioned hardware totals depend on pod fit, available capacity and overhead.
+For a 1,000-OCPU target, increase both Spot limits: the defaults permit only
+320 OCPUs and 320 GiB. Plan additional headroom for node/system overhead and
+active jobs, not just the target alone. Actual provisioned hardware can exceed
+the requested spare capacity because of node sizes, pod fit and overhead.
+Changing `slot_ocpus` changes rounding; a 2-OCPU pod represents a 50-OCPU target
+exactly. Use the real application's OCPU and memory requirements.
 
-Change `slot_cpu_vcpus` and `slot_memory_gib` to match the real application. For
-example, a 4-vCPU slot can represent exactly 100 cores without rounding. Neither
-the target nor slot count fixes the node count or splits an individual pod.
-Terraform shows the selected target, effective requests, rounding and memory in
-the `spare_target` output and checks an enabled buffer against Spot pool limits.
-
-You can also choose interactively:
+Choose interactively:
 
 ```bash
 python3 scripts/configure_spare.py
 ```
 
-Or specify the choice directly:
-
-**100 Kubernetes cores / vCPUs:**
+Or set the OCPU target directly:
 
 ```bash
-python3 scripts/configure_spare.py --unit cores --amount 100
+python3 scripts/configure_spare.py --ocpus 100
 ```
 
-**100 OCI OCPUs:**
+The chooser writes `02-capacity/spare.auto.tfvars.json` containing `spare_ocpus`.
+It does not apply Terraform or change `enable_spare_buffer`. The generated target
+overrides `terraform.tfvars`; use the chooser again to change it, or remove the
+generated file if you prefer editing `terraform.tfvars` directly. Follow the
+staged prerequisites below before planning/applying against the existing cluster.
+The `spare_target` Terraform output shows the target, effective OCPUs, rounding,
+slot count and memory. The default 120 OCPUs preserves the previous 30-slot model.
 
-```bash
-python3 scripts/configure_spare.py --unit ocpus --amount 100
-```
+Kubernetes API fields named `cpu` still require Kubernetes-native units. The
+adapter translates internally for this amd64 profile (two Kubernetes CPU units
+per OCPU). Do not edit generated `cpu` fields as if they were OCPUs; configure
+`spare_ocpus`, `slot_ocpus` and the pool `*_max_ocpus` inputs instead.
 
-Choose one command; running the chooser again replaces the previous target.
-The chooser writes `02-capacity/spare.auto.tfvars.json`; it does not apply
-Terraform or change `enable_spare_buffer`. The generated target overrides the
-target in `terraform.tfvars`, so use the chooser again to change it, or remove
-that generated file if you prefer editing `terraform.tfvars` directly. Follow
-the staged prerequisites below before planning/applying against the cluster.
+### Migrating earlier inputs
 
-Without an explicit `spare_capacity`, the original 30-slot default is retained.
-Existing `spare_workload_slots` settings remain supported; migrate them to
-`spare_capacity = { amount = YOUR_COUNT, unit = "workload_slots" }`. Do not combine
-a new target with a non-default legacy slot target.
+Retired inputs are rejected with migration messages so old settings cannot
+silently fall back to a different target. Remove them after converting:
+
+| Retired input | OCPU-only replacement |
+|---|---|
+| `spare_capacity = { amount = N, unit = "ocpus" }` | `spare_ocpus = N` |
+| `spare_capacity = { amount = N, unit = "cores" }` | `spare_ocpus = N / 2` on this amd64 profile |
+| `spare_workload_slots = N` or an old workload-slot target | `spare_ocpus = N * slot_ocpus` |
+| `slot_cpu_vcpus = N` | `slot_ocpus = N / 2` on this amd64 profile |
+
+The chooser replaces retired target keys in its own generated file when you
+explicitly select a new OCPU target. It does not migrate other variable files or
+change an existing per-pod request. The old `--unit` / `--amount` chooser flags
+are retired; use `--ocpus`.
 
 ## Configuration and behavior
 
@@ -120,8 +122,8 @@ a new target with a non-default legacy slot target.
 |---|---|
 | Shapes | VM.Standard.E5.Flex; optionally validated E3/E4/E6 families |
 | Flexible sizes | 8 OCPUs / 8 GB; 16 / 16; 32 / 32 |
-| Spare target | Customer chooses cores, OCPUs, or workload slots; default 30 slots |
-| Default aggregate spare requests | 240 Kubernetes CPUs = 120 OCPUs, plus 120 GiB; before system overhead |
+| Spare target | Customer chooses aggregate OCPUs; default 120 OCPUs |
+| Default aggregate spare requests | 120 OCPUs and 120 GiB, before system overhead |
 | Spare placement | Spot only; no on-demand idle buffer |
 | Real job placement | Spot preferred (weight 100); on-demand fallback (weight 10) |
 | Spot pool limits | 320 OCPUs / 320 GiB, shared by active work and spare replenishment |
@@ -179,7 +181,7 @@ Fill in the two `terraform.tfvars.example` files using your existing environment
 | Existing private node/pod subnets | Stage 01: `node_subnet_ocid`, `pod_subnet_ocid` |
 | Compatible OKE worker image and zone labels | Stage 01: `oke_image_ocid`, `availability_zones` |
 | Existing kubeconfig and exact context name | Both stages: `kubeconfig_path`, `kubeconfig_context` |
-| Spare amount and unit | Stage 02: `spare_capacity`, or the interactive chooser |
+| Spare OCPU target | Stage 02: `spare_ocpus`, or the interactive chooser |
 | Representative pod size and total pool allowances | Stage 02: `slot_*`, `spot_max_*`, `on_demand_max_*` |
 | Start provisioning spare workers | Stage 02: `enable_spare_buffer = true`, after review |
 

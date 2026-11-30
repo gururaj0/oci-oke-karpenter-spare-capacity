@@ -19,31 +19,45 @@ class ConfigureSpareTests(unittest.TestCase):
         with patch("sys.argv", ["configure_spare", "--output", str(path), *args]), patch("builtins.input", side_effect=answers), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             chooser.main()
 
-    def test_explicit_cores_preserves_activation_setting(self):
+    def test_explicit_ocpus_preserves_activation_setting(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "spare.auto.tfvars.json"
             path.write_text(json.dumps({"enable_spare_buffer": False}))
-            self.invoke(path, "--unit", "cores", "--amount", "100")
-            self.assertEqual(json.loads(path.read_text()), {"enable_spare_buffer": False, "spare_capacity": {"amount": 100, "unit": "cores"}})
+            self.invoke(path, "--ocpus", "100")
+            self.assertEqual(json.loads(path.read_text()), {"enable_spare_buffer": False, "spare_ocpus": 100})
 
     def test_interactive_ocpus_does_not_enable_or_apply(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "spare.auto.tfvars.json"
-            self.invoke(path, answers=["2", "100"])
-            self.assertEqual(json.loads(path.read_text()), {"spare_capacity": {"amount": 100, "unit": "ocpus"}})
+            self.invoke(path, answers=["100"])
+            self.assertEqual(json.loads(path.read_text()), {"spare_ocpus": 100})
 
     def test_nonfinite_amount_is_rejected_without_file_creation(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "spare.auto.tfvars.json"
             with self.assertRaises(SystemExit):
-                self.invoke(path, "--unit", "cores", "--amount", "NaN")
+                self.invoke(path, "--ocpus", "NaN")
             self.assertFalse(path.exists())
 
-    def test_fractional_workload_slot_is_rejected(self):
+    def test_zero_ocpus_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "spare.auto.tfvars.json"
             with self.assertRaises(SystemExit):
-                self.invoke(path, "--unit", "workload_slots", "--amount", "1.5")
+                self.invoke(path, "--ocpus", "0")
+            self.assertFalse(path.exists())
+
+    def test_replaces_retired_generated_target_without_changing_activation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "spare.auto.tfvars.json"
+            path.write_text(json.dumps({"spare_capacity": {"amount": 100, "unit": "cores"}, "enable_spare_buffer": False}))
+            self.invoke(path, "--ocpus", "100")
+            self.assertEqual(json.loads(path.read_text()), {"spare_ocpus": 100, "enable_spare_buffer": False})
+
+    def test_old_unit_flag_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "spare.auto.tfvars.json"
+            with self.assertRaises(SystemExit):
+                self.invoke(path, "--unit", "cores", "--amount", "100")
             self.assertFalse(path.exists())
 
 

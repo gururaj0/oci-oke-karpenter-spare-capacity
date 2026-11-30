@@ -49,14 +49,14 @@ run "spot_buffer_with_flexible_sizes" {
 run "buffer_over_budget_rejected" {
   command = plan
   variables {
-    enable_spare_buffer  = true
-    spare_workload_slots = 1000
+    enable_spare_buffer = true
+    spare_ocpus         = 4000
   }
   expect_failures = [terraform_data.capacity_checks]
 }
 run "unsplittable_large_pod_rejected" {
   command = plan
-  variables { slot_cpu_vcpus = 100 }
+  variables { slot_ocpus = 50 }
   expect_failures = [terraform_data.capacity_checks]
 }
 run "fallback_can_be_disabled" {
@@ -90,66 +90,91 @@ run "missing_alpha_feature_rejected" {
   }
   expect_failures = [terraform_data.capacity_checks]
 }
-run "one_hundred_cores_rounds_up_to_whole_slots" {
+run "fifty_ocpus_rounds_up_to_whole_slots" {
   command = plan
   variables {
     enable_spare_buffer = true
-    spare_capacity      = { amount = 100, unit = "cores" }
+    spare_ocpus         = 50
   }
   assert {
-    condition     = output.spare_target.target_kubernetes_cpus == 100 && output.spare_target.workload_slots == 13 && output.spare_target.requested_kubernetes_cpus == 104 && output.spare_target.rounding_extra_kubernetes_cpus == 4 && output.spare_target.requested_memory_gib == 52
-    error_message = "100 cores must retain the target and round UP to thirteen 8-CPU/4-GiB slots."
+    condition     = output.spare_target.target_ocpus == 50 && output.spare_target.workload_slots == 13 && output.spare_target.effective_spare_ocpus_before_system_overhead == 52 && output.spare_target.rounding_extra_ocpus == 2 && output.spare_target.requested_memory_gib == 52
+    error_message = "50 OCPUs must round UP to thirteen 4-OCPU/4-GiB slots (52 OCPUs)."
   }
   assert {
     condition     = output.review_manifests.buffer.spec.replicas == 13 && output.review_manifests.buffer.spec.limits.cpu == "104"
-    error_message = "The applied buffer must use the calculated replicas and limits."
+    error_message = "The adapter must translate 52 OCPUs to 104 native Kubernetes CPUs."
   }
 }
-run "one_hundred_ocpus_is_two_hundred_kubernetes_cpus" {
+run "one_hundred_ocpus_translates_to_native_api_units" {
   command = plan
   variables {
     enable_spare_buffer = true
-    spare_capacity      = { amount = 100, unit = "ocpus" }
+    spare_ocpus         = 100
   }
   assert {
-    condition     = output.spare_target.target_kubernetes_cpus == 200 && output.spare_target.workload_slots == 25 && output.spare_target.requested_kubernetes_cpus == 200 && output.spare_target.equivalent_ocpus_before_system_overhead == 100 && output.spare_target.requested_memory_gib == 100
-    error_message = "100 amd64 OCPUs must become 200 Kubernetes CPUs and 25 default slots."
+    condition     = output.spare_target.unit == "OCPUs" && output.spare_target.target_ocpus == 100 && output.spare_target.workload_slots == 25 && output.spare_target.effective_spare_ocpus_before_system_overhead == 100 && output.spare_target.requested_memory_gib == 100 && output.review_manifests.buffer.spec.limits.cpu == "200"
+    error_message = "100 OCPUs must remain OCPUs in the summary and become 200 CPU units in the Kubernetes API."
   }
 }
-run "custom_pod_size_controls_rounding" {
+run "custom_ocpu_pod_size_controls_rounding" {
   command = plan
   variables {
-    spare_capacity = { amount = 100, unit = "cores" }
-    slot_cpu_vcpus = 4
+    spare_ocpus = 50
+    slot_ocpus  = 2
   }
   assert {
-    condition     = output.spare_target.workload_slots == 25 && output.spare_target.requested_kubernetes_cpus == 100 && output.spare_target.rounding_extra_kubernetes_cpus == 0
-    error_message = "Four-CPU slots should satisfy a 100-core target without rounding."
+    condition     = output.spare_target.workload_slots == 25 && output.spare_target.effective_spare_ocpus_before_system_overhead == 50 && output.spare_target.rounding_extra_ocpus == 0
+    error_message = "Two-OCPU slots should satisfy a 50-OCPU target without rounding."
   }
 }
-run "cpu_target_above_pool_budget_rejected" {
+run "ocpu_target_above_pool_budget_rejected" {
   command = plan
   variables {
     enable_spare_buffer = true
-    spare_capacity      = { amount = 1000, unit = "ocpus" }
+    spare_ocpus         = 1000
   }
   expect_failures = [terraform_data.capacity_checks]
 }
-run "unknown_capacity_unit_rejected" {
-  command = plan
-  variables { spare_capacity = { amount = 100, unit = "physical_cores" } }
-  expect_failures = [var.spare_capacity]
-}
-run "zero_capacity_amount_rejected" {
-  command = plan
-  variables { spare_capacity = { amount = 0, unit = "cores" } }
-  expect_failures = [var.spare_capacity]
-}
-run "conflicting_old_and_new_targets_rejected" {
+run "thousand_ocpus_with_reviewed_limits_and_mixed_sizes" {
   command = plan
   variables {
-    spare_capacity       = { amount = 100, unit = "cores" }
-    spare_workload_slots = 40
+    enable_spare_buffer = true
+    spare_ocpus         = 1000
+    spot_max_ocpus      = 1200
+    spot_max_memory_gib = 1200
   }
-  expect_failures = [terraform_data.capacity_checks]
+  assert {
+    condition     = output.spare_target.workload_slots == 250 && output.spare_target.effective_spare_ocpus_before_system_overhead == 1000 && output.review_manifests.buffer.spec.limits.cpu == "2000" && output.review_manifests.buffer.spec.limits.memory == "1000Gi" && toset([for s in output.review_manifests.nodeclass.spec.shapeConfigs : s.ocpus]) == toset([8, 16, 32])
+    error_message = "The aggregate 1000-OCPU target must retain mixed worker eligibility and use correctly converted requests."
+  }
+}
+run "zero_ocpu_target_rejected" {
+  command = plan
+  variables { spare_ocpus = 0 }
+  expect_failures = [var.spare_ocpus]
+}
+run "negative_ocpu_target_rejected" {
+  command = plan
+  variables { spare_ocpus = -1 }
+  expect_failures = [var.spare_ocpus]
+}
+run "unsupported_pod_ocpu_precision_rejected" {
+  command = plan
+  variables { slot_ocpus = 0.0001 }
+  expect_failures = [var.slot_ocpus]
+}
+run "retired_unit_selector_rejected" {
+  command = plan
+  variables { spare_capacity = { amount = 100, unit = "cores" } }
+  expect_failures = [var.spare_capacity]
+}
+run "retired_slot_target_rejected" {
+  command = plan
+  variables { spare_workload_slots = 40 }
+  expect_failures = [var.spare_workload_slots]
+}
+run "retired_pod_vcpu_input_rejected" {
+  command = plan
+  variables { slot_cpu_vcpus = 8 }
+  expect_failures = [var.slot_cpu_vcpus]
 }
