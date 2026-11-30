@@ -7,8 +7,10 @@ shape_configs = [
   { ocpus = 16, memory_gb = 16 },
   { ocpus = 32, memory_gb = 32 }
 ]
-# 30 slots, NOT 30 nodes. One slot = one representative pod requesting 8 vCPUs/4 GiB.
-spare_workload_slots = 30
+# Choose amount and unit: cores (Kubernetes vCPUs), ocpus (2 vCPUs each), or workload_slots.
+spare_capacity = { amount = 30, unit = "workload_slots" }
+# Examples: { amount = 100, unit = "cores" } or { amount = 100, unit = "ocpus" }
+# CPU targets round UP to complete slots of the representative pod size below.
 slot_cpu_vcpus = 8
 slot_memory_gib = 4
 enable_spare_buffer = false

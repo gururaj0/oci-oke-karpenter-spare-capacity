@@ -90,3 +90,66 @@ run "missing_alpha_feature_rejected" {
   }
   expect_failures = [terraform_data.capacity_checks]
 }
+run "one_hundred_cores_rounds_up_to_whole_slots" {
+  command = plan
+  variables {
+    enable_spare_buffer = true
+    spare_capacity      = { amount = 100, unit = "cores" }
+  }
+  assert {
+    condition     = output.spare_target.target_kubernetes_cpus == 100 && output.spare_target.workload_slots == 13 && output.spare_target.requested_kubernetes_cpus == 104 && output.spare_target.rounding_extra_kubernetes_cpus == 4 && output.spare_target.requested_memory_gib == 52
+    error_message = "100 cores must retain the target and round UP to thirteen 8-CPU/4-GiB slots."
+  }
+  assert {
+    condition     = output.review_manifests.buffer.spec.replicas == 13 && output.review_manifests.buffer.spec.limits.cpu == "104"
+    error_message = "The applied buffer must use the calculated replicas and limits."
+  }
+}
+run "one_hundred_ocpus_is_two_hundred_kubernetes_cpus" {
+  command = plan
+  variables {
+    enable_spare_buffer = true
+    spare_capacity      = { amount = 100, unit = "ocpus" }
+  }
+  assert {
+    condition     = output.spare_target.target_kubernetes_cpus == 200 && output.spare_target.workload_slots == 25 && output.spare_target.requested_kubernetes_cpus == 200 && output.spare_target.equivalent_ocpus_before_system_overhead == 100 && output.spare_target.requested_memory_gib == 100
+    error_message = "100 amd64 OCPUs must become 200 Kubernetes CPUs and 25 default slots."
+  }
+}
+run "custom_pod_size_controls_rounding" {
+  command = plan
+  variables {
+    spare_capacity = { amount = 100, unit = "cores" }
+    slot_cpu_vcpus = 4
+  }
+  assert {
+    condition     = output.spare_target.workload_slots == 25 && output.spare_target.requested_kubernetes_cpus == 100 && output.spare_target.rounding_extra_kubernetes_cpus == 0
+    error_message = "Four-CPU slots should satisfy a 100-core target without rounding."
+  }
+}
+run "cpu_target_above_pool_budget_rejected" {
+  command = plan
+  variables {
+    enable_spare_buffer = true
+    spare_capacity      = { amount = 1000, unit = "ocpus" }
+  }
+  expect_failures = [terraform_data.capacity_checks]
+}
+run "unknown_capacity_unit_rejected" {
+  command = plan
+  variables { spare_capacity = { amount = 100, unit = "physical_cores" } }
+  expect_failures = [var.spare_capacity]
+}
+run "zero_capacity_amount_rejected" {
+  command = plan
+  variables { spare_capacity = { amount = 0, unit = "cores" } }
+  expect_failures = [var.spare_capacity]
+}
+run "conflicting_old_and_new_targets_rejected" {
+  command = plan
+  variables {
+    spare_capacity       = { amount = 100, unit = "cores" }
+    spare_workload_slots = 40
+  }
+  expect_failures = [terraform_data.capacity_checks]
+}

@@ -1,6 +1,7 @@
 # Validation and deployment status
 
-Prepared on 24 November 2026. No customer infrastructure was planned against or
+Prepared on 24 November 2026; capacity-selection update validated on 30 November
+2026. No customer infrastructure was planned against or
 applied. The running demo configuration was not changed by this packaging task.
 
 Local checks:
@@ -8,14 +9,19 @@ Local checks:
 - Terraform 1.14.0: both roots pass formatting and `terraform validate`.
 - Locked providers: oracle/oci 7.32.0, hashicorp/helm 3.3.0,
   hashicorp/kubernetes 2.38.0. Provider package checksums are in each root's lock file.
-- **13 mocked Terraform plan tests**: six controller tests and seven capacity
+- **20 mocked Terraform plan tests**: six controller tests and fourteen capacity
   tests. They cover compartment ambiguity/mismatch, Enhanced cluster requirement,
   explicit context binding, external IAM confirmation, buffer-off default,
   alpha-feature requirement, slot budget/pod fit, flexible sizes, Spot-only spare
-  placement, real-job fallback eligibility, and OCPU/vCPU conversion.
+  placement, real-job fallback eligibility, and OCPU/vCPU conversion. New tests
+  cover 100 cores versus 100 OCPUs, rounding with different pod sizes, target
+  budget checks, invalid units/amounts and conflicting legacy/new inputs.
 - **Four Python preflight tests**, with fake CLI responses only: healthy state,
   wrong cluster token, insufficient DNS headroom, and missing running feature gate.
-- Helm 3.19.0: vendored chart passes lint and template rendering with Terraform's
+- **Four capacity chooser tests**: interactive/noninteractive selection,
+  preserving buffer activation, and rejecting non-finite/fractional slot values.
+- Helm 3.19.0 (24 November check; chart/controller values unchanged): vendored
+  chart passes lint and template rendering with Terraform's
   generated controller values; the enabled CapacityBuffer feature gate, CRD and
   RBAC are checked in the rendered chart. Controller affinity excludes
   Karpenter workers and spreads replicas across hosts.

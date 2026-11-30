@@ -1,15 +1,21 @@
 locals {
-  kubeconfig      = yamldecode(file(pathexpand(var.kubeconfig_path)))
-  kube_context    = try(one([for c in local.kubeconfig.contexts : c.context if c.name == var.kubeconfig_context]), null)
-  kube_user       = try(one([for u in local.kubeconfig.users : u.user if u.name == local.kube_context.user]), null)
-  kube_exec_args  = try(local.kube_user.exec.args, [])
-  kube_cluster_id = try(local.kube_exec_args[index(local.kube_exec_args, "--cluster-id") + 1], "")
-  name            = var.platform.name_prefix
-  labels          = { "app.kubernetes.io/part-of" = local.name }
-  pool_label      = "capacity-profile"
-  isolation_taint = { key = local.pool_label, value = local.name, effect = "NoSchedule" }
-  spot_taint      = { key = "oci.oraclecloud.com/oke-is-preemptible", value = "present", effect = "NoSchedule" }
-  tolerations     = [for t in [local.isolation_taint, local.spot_taint] : merge(t, { operator = "Equal" })]
+  spare_unit              = var.spare_capacity == null ? "workload_slots" : var.spare_capacity.unit
+  spare_amount            = var.spare_capacity == null ? var.spare_workload_slots : var.spare_capacity.amount
+  spare_target_cpus       = local.spare_unit == "workload_slots" ? local.spare_amount * var.slot_cpu_vcpus : local.spare_amount * (local.spare_unit == "ocpus" ? 2 : 1)
+  spare_slots             = local.spare_unit == "workload_slots" ? local.spare_amount : ceil(local.spare_target_cpus / var.slot_cpu_vcpus)
+  spare_buffer_cpus       = local.spare_slots * var.slot_cpu_vcpus
+  spare_buffer_memory_gib = local.spare_slots * var.slot_memory_gib
+  kubeconfig              = yamldecode(file(pathexpand(var.kubeconfig_path)))
+  kube_context            = try(one([for c in local.kubeconfig.contexts : c.context if c.name == var.kubeconfig_context]), null)
+  kube_user               = try(one([for u in local.kubeconfig.users : u.user if u.name == local.kube_context.user]), null)
+  kube_exec_args          = try(local.kube_user.exec.args, [])
+  kube_cluster_id         = try(local.kube_exec_args[index(local.kube_exec_args, "--cluster-id") + 1], "")
+  name                    = var.platform.name_prefix
+  labels                  = { "app.kubernetes.io/part-of" = local.name }
+  pool_label              = "capacity-profile"
+  isolation_taint         = { key = local.pool_label, value = local.name, effect = "NoSchedule" }
+  spot_taint              = { key = "oci.oraclecloud.com/oke-is-preemptible", value = "present", effect = "NoSchedule" }
+  tolerations             = [for t in [local.isolation_taint, local.spot_taint] : merge(t, { operator = "Equal" })]
   pools = merge(
     { spot = { capacity_type = "spot", weight = 100, ocpus = var.spot_max_ocpus, memory = var.spot_max_memory_gib } },
     var.enable_on_demand_fallback ? { "on-demand" = { capacity_type = "on-demand", weight = 10, ocpus = var.on_demand_max_ocpus, memory = var.on_demand_max_memory_gib } } : {}
@@ -95,10 +101,10 @@ locals {
     spec = {
       provisioningStrategy = "buffer.x-k8s.io/active-capacity"
       podTemplateRef       = { name = local.slot_template.metadata.name }
-      replicas             = var.spare_workload_slots
+      replicas             = local.spare_slots
       limits = {
-        cpu    = tostring(var.spare_workload_slots * var.slot_cpu_vcpus)
-        memory = "${var.spare_workload_slots * var.slot_memory_gib}Gi"
+        cpu    = tostring(local.spare_buffer_cpus)
+        memory = "${local.spare_buffer_memory_gib}Gi"
       }
     }
   }
@@ -137,6 +143,10 @@ locals {
 resource "terraform_data" "capacity_checks" {
   lifecycle {
     precondition {
+      condition     = var.spare_capacity == null || var.spare_workload_slots == 30
+      error_message = "Choose spare_capacity or a non-default legacy spare_workload_slots, not both."
+    }
+    precondition {
       condition     = local.kube_cluster_id == var.platform.cluster_ocid && try(basename(local.kube_user.exec.command), "") == "oci"
       error_message = "The explicit kubeconfig context must use OCI CLI exec authentication for the stage-01 cluster OCID."
     }
@@ -149,7 +159,7 @@ resource "terraform_data" "capacity_checks" {
       error_message = "A representative pod must fit at least one configured node size with room for system overhead. Also check actual DaemonSet requests."
     }
     precondition {
-      condition     = !var.enable_spare_buffer || (var.spare_workload_slots * var.slot_cpu_vcpus <= var.spot_max_ocpus * 2 && var.spare_workload_slots * var.slot_memory_gib <= var.spot_max_memory_gib)
+      condition     = !var.enable_spare_buffer || (local.spare_buffer_cpus <= var.spot_max_ocpus * 2 && local.spare_buffer_memory_gib <= var.spot_max_memory_gib)
       error_message = "Buffer requests exceed the Spot pool limits even before system overhead and real workloads."
     }
     precondition {

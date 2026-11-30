@@ -1,15 +1,82 @@
 # OCI OKE Karpenter Spare Capacity
 
 This package installs Oracle Karpenter Provider for OCI (KPO) **v1.5.0** and
-configures flexible preemptible workers, **30 spare workload slots**, and a
+configures flexible preemptible workers, **user-selected spare capacity**, and a
 separate on-demand fallback. It uses an existing Enhanced OKE cluster, VCN,
 private subnets, OKE image, stable controller workers, and OCI authentication.
 It does not create a cluster, VCN, subnet, bastion, public endpoint, or private key.
+
+**Deploy this into an existing OKE environment.** Supply the existing Enhanced
+cluster OCID, verified compartment, private subnets, image and kubeconfig context.
+The two stages add KPO and its capacity configuration to that cluster; there is
+no cluster-creation mode. If KPO is already installed, follow the adoption guidance
+in stage 1 rather than installing another controller.
 
 **The spare buffer is disabled by default.** Installing the controller and idle
 NodePools creates no workers by itself. Eligible real workloads can trigger
 dynamic provisioning once the NodePools exist. Enabling the buffer creates
 billable running workers even when no real work is running.
+
+## Choose how much spare capacity you need
+
+Choose the amount and unit before planning stage 02. For **100 Kubernetes CPU
+cores / vCPUs**, set this in `02-capacity/terraform.tfvars`:
+
+```hcl
+spare_capacity = { amount = 100, unit = "cores" }
+```
+
+For **100 OCI OCPUs**, change the unit:
+
+```hcl
+spare_capacity = { amount = 100, unit = "ocpus" }
+```
+
+On this amd64 profile, one OCPU maps to two Kubernetes CPUs/vCPUs. `cores` in this
+package means Kubernetes logical CPUs, not physical cores. A CPU target describes
+workload-usable spare capacity; the actual provisioned OCPU total can be higher
+because of node/system overhead, node sizes and memory requirements.
+
+The buffer still models representative pods, so CPU targets round **up** to
+whole workload slots. With the default 8-vCPU / 4-GiB slot:
+
+| Your choice | CPU target | Effective buffer | Memory requests |
+|---|---:|---:|---:|
+| `100 cores` | 100 vCPUs | 13 slots = **104 vCPUs** | 52 GiB |
+| `100 ocpus` | 200 vCPUs | 25 slots = **200 vCPUs** | 100 GiB |
+| `30 workload_slots` | 240 vCPUs | 30 slots = **240 vCPUs** | 120 GiB |
+
+Change `slot_cpu_vcpus` and `slot_memory_gib` to match the real application. For
+example, a 4-vCPU slot can represent exactly 100 cores without rounding. Neither
+the target nor slot count fixes the node count or splits an individual pod.
+Terraform shows the selected target, effective requests, rounding and memory in
+the `spare_target` output and checks an enabled buffer against Spot pool limits.
+
+You can also choose interactively:
+
+```bash
+python3 scripts/configure_spare.py
+```
+
+Or specify the choice directly:
+
+```bash
+python3 scripts/configure_spare.py --unit cores --amount 100
+# Alternatively:
+python3 scripts/configure_spare.py --unit ocpus --amount 100
+terraform -chdir=02-capacity plan
+```
+
+The chooser writes `02-capacity/spare.auto.tfvars.json`; it does not apply
+Terraform or change `enable_spare_buffer`. The generated target overrides the
+target in `terraform.tfvars`, so use the chooser again to change it, or remove
+that generated file if you prefer editing `terraform.tfvars` directly. Follow
+the staged prerequisites below before planning/applying against the cluster.
+
+Without an explicit `spare_capacity`, the original 30-slot default is retained.
+Existing `spare_workload_slots` settings remain supported; migrate them to
+`spare_capacity = { amount = YOUR_COUNT, unit = "workload_slots" }`. Do not combine
+a new target with a non-default legacy slot target.
 
 ## Configuration and behavior
 
@@ -17,8 +84,8 @@ billable running workers even when no real work is running.
 |---|---|
 | Shapes | VM.Standard.E5.Flex; optionally validated E3/E4/E6 families |
 | Flexible sizes | 8 OCPUs / 8 GB; 16 / 16; 32 / 32 |
-| Spare target | 30 representative pods, each requesting 8 Kubernetes CPUs / 4 GiB |
-| Aggregate spare requests | 240 Kubernetes CPUs = 120 OCPUs, plus 120 GiB; before system overhead |
+| Spare target | Customer chooses cores, OCPUs, or workload slots; default 30 slots |
+| Default aggregate spare requests | 240 Kubernetes CPUs = 120 OCPUs, plus 120 GiB; before system overhead |
 | Spare placement | Spot only; no on-demand idle buffer |
 | Real job placement | Spot preferred (weight 100); on-demand fallback (weight 10) |
 | Spot pool limits | 320 OCPUs / 320 GiB, shared by active work and spare replenishment |
@@ -168,13 +235,14 @@ needs an equivalent placement/capacity review. A passing result still lists the
 quota, networking, image, system CPU/memory and IAM gates requiring customer
 review. It makes no changes. Keep the buffer disabled until these pass.
 
-## 3. Activate the 30-slot spare buffer
+## 3. Activate your selected spare buffer
 
 Set `enable_spare_buffer=true` in stage 02, then review/apply its plan:
 
 ```bash
 terraform -chdir=02-capacity plan -out=buffer.tfplan
 terraform -chdir=02-capacity apply buffer.tfplan
+terraform -chdir=02-capacity output spare_target
 kubectl --kubeconfig YOUR_KUBECONFIG --context YOUR_CONTEXT -n customer-batch get capacitybuffers -w
 kubectl --kubeconfig YOUR_KUBECONFIG --context YOUR_CONTEXT get nodepools,nodeclaims
 kubectl --kubeconfig YOUR_KUBECONFIG --context YOUR_CONTEXT get nodes -L karpenter.sh/capacity-type,capacity-profile

@@ -95,11 +95,26 @@ variable "enable_spare_buffer" {
   description = "Enabling this creates billable workers. The buffer is Spot-only and replenishes after consumption."
 }
 variable "spare_workload_slots" {
-  type    = number
-  default = 30
+  type        = number
+  default     = 30
+  description = "Legacy slot-count target used when spare_capacity is null. Prefer spare_capacity for new deployments."
   validation {
     condition     = var.spare_workload_slots >= 1 && var.spare_workload_slots <= 1000 && floor(var.spare_workload_slots) == var.spare_workload_slots
     error_message = "Specify 1-1000 whole workload slots. This is not a node count."
+  }
+}
+variable "spare_capacity" {
+  type        = object({ amount = number, unit = string })
+  default     = null
+  nullable    = true
+  description = "Spare workload-usable capacity: cores means Kubernetes CPUs/vCPUs; ocpus uses 2 Kubernetes CPUs per OCPU on amd64; workload_slots counts representative pods. CPU targets round UP to complete slot-sized pods. Null preserves the legacy slot-count target."
+  validation {
+    condition = var.spare_capacity == null ? true : (
+      var.spare_capacity.amount > 0 &&
+      contains(["cores", "ocpus", "workload_slots"], var.spare_capacity.unit) &&
+      (var.spare_capacity.unit != "workload_slots" || floor(var.spare_capacity.amount) == var.spare_capacity.amount)
+    )
+    error_message = "Choose a positive amount and unit cores, ocpus, or workload_slots; workload_slots must be a whole number."
   }
 }
 variable "slot_cpu_vcpus" {
