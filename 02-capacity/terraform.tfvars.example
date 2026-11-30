@@ -2,12 +2,19 @@
 kubeconfig_path = "~/.kube/customer-oke"
 kubeconfig_context = "REPLACE_WITH_THE_SAME_EXPLICIT_CONTEXT_AS_STAGE_01"
 shape_families = ["VM.Standard.E5.Flex"]
+# Eligible worker sizes: 8/16/32 OCPUs = 16/32/64 vCPUs per amd64 node.
+# Karpenter can mix these sizes to meet the aggregate target below; this is not
+# a fixed node count or a strict largest-to-smallest selection order.
 shape_configs = [
   { ocpus = 8, memory_gb = 8 },
   { ocpus = 16, memory_gb = 16 },
   { ocpus = 32, memory_gb = 32 }
 ]
 # Choose amount and unit: cores (Kubernetes vCPUs), ocpus (2 vCPUs each), or workload_slots.
+# Example: for 1000 aggregate vCPUs, replace the next setting with:
+# spare_capacity = { amount = 1000, unit = "cores" }
+# Karpenter may use a mix of eligible 16-, 32-, and 64-vCPU workers, subject to
+# availability and each pod fitting a node. A single pod cannot span nodes.
 spare_capacity = { amount = 30, unit = "workload_slots" }
 # Examples: { amount = 100, unit = "cores" } or { amount = 100, unit = "ocpus" }
 # CPU targets round UP to complete slots of the representative pod size below.
@@ -16,6 +23,11 @@ slot_memory_gib = 4
 enable_spare_buffer = false
 # Review limits against customer demand, budget, OCI quota and available subnet IPs.
 # These are separate pool limits; active work AND replenished spare capacity share them.
+# For 1000 vCPUs with 8-vCPU/4-GiB slots: 125 slots request 1000 vCPUs
+# (= 500 OCPUs) and 500 GiB of memory BEFORE system/node overhead or real jobs.
+# The defaults below (640 Spot vCPUs / 320 GiB) cannot support that target.
+# Increase BOTH Spot limits with room for overhead and active workloads; verify
+# OCI quotas, budget and IP capacity. On-demand limits do not fund the Spot-only buffer.
 spot_max_ocpus = 320
 spot_max_memory_gib = 320
 enable_on_demand_fallback = true

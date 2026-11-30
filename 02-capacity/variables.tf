@@ -103,6 +103,12 @@ variable "spare_workload_slots" {
     error_message = "Specify 1-1000 whole workload slots. This is not a node count."
   }
 }
+# This is an aggregate workload capacity target, not the size/count of workers.
+# Example: { amount = 1000, unit = "cores" } requests 1000 Kubernetes vCPUs.
+# The default 8/16/32-OCPU choices provide 16/32/64-vCPU workers which Karpenter
+# can mix according to pod fit and availability. Default 8-vCPU/4-GiB slots
+# require 125 spare slots and 500 GiB; raise Spot CPU/memory limits accordingly,
+# including headroom for node overhead, active jobs and spare replenishment.
 variable "spare_capacity" {
   type        = object({ amount = number, unit = string })
   default     = null

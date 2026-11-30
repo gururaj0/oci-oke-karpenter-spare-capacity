@@ -67,7 +67,14 @@ whole workload slots. With the default 8-vCPU / 4-GiB slot:
 |---|---:|---:|---:|
 | `100 cores` | 100 vCPUs | 13 slots = **104 vCPUs** | 52 GiB |
 | `100 ocpus` | 200 vCPUs | 25 slots = **200 vCPUs** | 100 GiB |
+| `1000 cores` | 1,000 vCPUs | 125 slots = **1,000 vCPUs** | 500 GiB |
 | `30 workload_slots` | 240 vCPUs | 30 slots = **240 vCPUs** | 120 GiB |
+
+For a 1,000-vCPU target, the configured 8/16/32-OCPU options let Karpenter mix
+16/32/64-vCPU workers. Increase both Spot CPU and memory limits: the defaults
+allow only 640 vCPUs and 320 GiB. The target alone requests the equivalent of
+500 OCPUs and 500 GiB before node overhead or active workloads. Node count and
+provisioned hardware totals depend on pod fit, available capacity and overhead.
 
 Change `slot_cpu_vcpus` and `slot_memory_gib` to match the real application. For
 example, a 4-vCPU slot can represent exactly 100 cores without rounding. Neither
