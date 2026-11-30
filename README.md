@@ -17,6 +17,29 @@ NodePools creates no workers by itself. Eligible real workloads can trigger
 dynamic provisioning once the NodePools exist. Enabling the buffer creates
 billable running workers even when no real work is running.
 
+## Start here
+
+```bash
+git clone https://github.com/gururaj0/oci-oke-karpenter-spare-capacity.git
+cd oci-oke-karpenter-spare-capacity
+```
+
+Run all commands below from this repository directory. The deployment order is:
+
+1. Check the [prerequisites](#prerequisites-and-customer-inputs) for your existing
+   OKE environment and prepare its connection and resource IDs.
+2. Apply [stage 01](#1-prepare-the-controller-stage) to install or explicitly
+   adopt KPO and export the verified platform inputs.
+3. Prepare [stage 02](#2-review-system-capacity-then-create-the-idle-nodepools),
+   choose your spare-capacity amount and unit, and create the idle NodePools.
+4. Review the plan, then [enable the spare buffer](#3-activate-your-selected-spare-buffer)
+   when you are ready to provision running workers.
+
+Stage 02 cannot be planned against a new KPO installation until stage 01 has
+installed its CRDs. Changing the capacity selection alone does not enable or
+apply the buffer. See [validation status](VALIDATION.md) for the checks completed
+locally and the customer runtime checks still required.
+
 ## Choose how much spare capacity you need
 
 Choose the amount and unit before planning stage 02. For **100 Kubernetes CPU
@@ -60,13 +83,19 @@ python3 scripts/configure_spare.py
 
 Or specify the choice directly:
 
+**100 Kubernetes cores / vCPUs:**
+
 ```bash
 python3 scripts/configure_spare.py --unit cores --amount 100
-# Alternatively:
-python3 scripts/configure_spare.py --unit ocpus --amount 100
-terraform -chdir=02-capacity plan
 ```
 
+**100 OCI OCPUs:**
+
+```bash
+python3 scripts/configure_spare.py --unit ocpus --amount 100
+```
+
+Choose one command; running the chooser again replaces the previous target.
 The chooser writes `02-capacity/spare.auto.tfvars.json`; it does not apply
 Terraform or change `enable_spare_buffer`. The generated target overrides the
 target in `terraform.tfvars`, so use the chooser again to change it, or remove
@@ -133,6 +162,24 @@ plan does not solve schema discovery. Apply stage 01 before planning stage 02.
 
 ## Prerequisites and customer inputs
 
+Fill in the two `terraform.tfvars.example` files using your existing environment:
+
+| Input | Where to configure it |
+|---|---|
+| Existing OCI profile and tenancy | Stage 01: `oci_profile`, `tenancy_ocid` |
+| Compartment name and independently verified OCID | Stage 01: `compartment_name`, `expected_compartment_ocid` |
+| Existing Enhanced OKE cluster | Stage 01: `cluster_ocid` |
+| Existing private node/pod subnets | Stage 01: `node_subnet_ocid`, `pod_subnet_ocid` |
+| Compatible OKE worker image and zone labels | Stage 01: `oke_image_ocid`, `availability_zones` |
+| Existing kubeconfig and exact context name | Both stages: `kubeconfig_path`, `kubeconfig_context` |
+| Spare amount and unit | Stage 02: `spare_capacity`, or the interactive chooser |
+| Representative pod size and total pool allowances | Stage 02: `slot_*`, `spot_max_*`, `on_demand_max_*` |
+| Start provisioning spare workers | Stage 02: `enable_spare_buffer = true`, after review |
+
+Stage 01 generates `02-capacity/platform.auto.tfvars.json`; do not invent or copy
+another customer's platform values. For team deployments, configure your state
+backend and locking before the first apply.
+
 - Terraform >=1.9,<2; OCI CLI; kubectl; existing OCI configuration/profile and
   an explicit OCI CLI generated kubeconfig context for this cluster. Local
   validation used Terraform 1.14.0. Provider selections/checksums are locked.
@@ -158,16 +205,22 @@ plan does not solve schema discovery. Apply stage 01 before planning stage 02.
   count grows. The isolated batch taint can exclude DNS from batch workers.
   **This package never patches the customer's DNS autoscaler or existing pools.**
 
-Use your existing public DemoBastion/approved access path if the API is private.
-Terraform and kubectl must run where they can reach the API; a managed OCI Bastion
-session can also provide that path. Keep TLS verification enabled. The worker
+Run Terraform and kubectl from a workstation, approved bastion, or CI runner
+that can reach the existing OKE API. An OCI Bastion session can provide that path
+for a private endpoint. Keep TLS verification enabled. The worker
 bootstrap API address must be the real private cluster endpoint, never a laptop's
 localhost tunnel. SSH is optional; supply only public key text if needed.
 
 ## 1. Prepare the controller stage
 
-Run from this package directory. Check `helm list -A` and existing KPO resources
-first. **Do not install a second independent KPO controller into a cluster.**
+Check Helm releases and existing KPO resources in the intended cluster first:
+
+```bash
+helm --kubeconfig YOUR_KUBECONFIG --kube-context YOUR_CONTEXT list -A
+kubectl --kubeconfig YOUR_KUBECONFIG --context YOUR_CONTEXT get deployments -A
+```
+
+**Do not install a second independent KPO controller into a cluster.**
 If KPO is already installed, choose whether to retain its current management or
 explicitly adopt the matching release into this state. Adoption requires mapping
 its actual values and reviewing the plan; this package is not an in-place upgrade
@@ -223,6 +276,7 @@ python3 scripts/preflight.py \
   --max-additional-nodes 48
 cp 02-capacity/terraform.tfvars.example 02-capacity/terraform.tfvars
 # Edit slot requests, limits, image-compatible families and placement for the customer.
+python3 scripts/configure_spare.py
 terraform -chdir=02-capacity init
 terraform -chdir=02-capacity plan -out=capacity.tfplan
 terraform -chdir=02-capacity apply capacity.tfplan
@@ -265,6 +319,10 @@ kubectl --kubeconfig YOUR_KUBECONFIG --context YOUR_CONTEXT apply -f customer-jo
 ```
 
 The example creates 30 pods, each matching the representative slot requests.
+Its parallelism/completions remain 30 regardless of the selected spare target;
+adjust them to the intended test demand. For example, the default slot model
+represents 100 OCPUs as 25 spare slots, so a 30-pod test also exercises demand
+beyond that initial spare target.
 It selects this capacity profile and tolerates both the isolation and preemptible
 taints. It deliberately does not require `capacity-type=spot`, so on-demand
 fallback remains eligible. The buffer's PodTemplate **does** require Spot, so
@@ -308,6 +366,7 @@ terraform -chdir=01-controller validate
 terraform -chdir=02-capacity validate
 terraform -chdir=01-controller test
 terraform -chdir=02-capacity test
+python3 -m unittest discover -s tests -v
 /tmp/kpo-validation/bin/python scripts/render_examples.py
 /tmp/kpo-validation/bin/python scripts/validate_manifests.py
 ```
